@@ -1,16 +1,27 @@
 package ga;
 
-import net.minecraft.client.gui.components.Button;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
+/** Custom-drawn client-side control panel. */
 public class MenuScreen extends Screen {
-    private static final int PER_PAGE = 10;
+    private static final int W = 316, H = 232, PER_PAGE = 20;
+    private static final int BG = 0xF01A1220, SIDE = 0xFF241830, PINK = 0xFFFF6FAE,
+        DARK = 0xFF35244A, WHITE = 0xFFFFFFFF, GREY = 0xFFB9A8C9;
     private static int page;
+
+    private record Tile(int x, int y, int w, String label, Runnable action) {
+        boolean over(double mx, double my) { return mx >= x && mx < x + w && my >= y && my < y + 15; }
+    }
+
     private final GiveawayMod mod;
-    private StringWidget status;
+    private final List<Tile> tiles = new ArrayList<>();
+    private int left, top;
 
     public MenuScreen(GiveawayMod mod) {
         super(Component.literal("Donut Giveaway"));
@@ -19,55 +30,85 @@ public class MenuScreen extends Screen {
 
     @Override
     protected void init() {
-        int x = width / 2 - 154;
-        addRenderableWidget(new StringWidget(x, 4, 308, 10, title, font));
+        left = (width - W) / 2;
+        top = (height - H) / 2;
+        tiles.clear();
 
-        EditBox channel = box(x, 16, "Twitch channel", mod.channel);
+        EditBox channel = box(top + 34, "Twitch name", mod.channel);
         channel.setResponder(v -> mod.channel = v.trim());
-        button("Connect", x + 208, 16, 100, () -> {
+        tile(left + 8, top + 52, 96, "Connect", () -> {
             if (mod.channel.matches("\\w{3,25}")) mod.connect(mod.channel.toLowerCase());
         });
 
-        EditBox prize = box(x, 40, "Prize, e.g. 5m", mod.prize);
+        EditBox prize = box(top + 84, "Prize e.g. 5m", mod.prize);
         prize.setResponder(v -> mod.prize = v.trim());
-        button("Open entries", x + 208, 40, 100, () -> {
+        tile(left + 8, top + 102, 96, "Open entries", () -> {
             if (mod.prize.matches("[0-9.]+[kKmMbB]?")) mod.openEntries();
         });
 
-        status = addRenderableWidget(new StringWidget(x, 62, 308, 10, Component.empty(), font));
-        tick();
-
         int count = Games.ALL.size(), pages = (count + PER_PAGE - 1) / PER_PAGE;
+        tile(left + 8, top + 170, 96, "Random game", () -> play((int) (Math.random() * count)));
+        tile(left + 8, top + 190, 96, "Stop", mod::stop);
+        tile(left + 8, top + 210, 96, "Close", this::onClose);
+
         for (int n = 0; n < PER_PAGE && page * PER_PAGE + n < count; n++) {
             int i = page * PER_PAGE + n;
-            button((i + 1) + ". " + Games.ALL.get(i).name(), x + (n % 2) * 156, 76 + (n / 2) * 22, 152, () -> play(i));
+            tile(left + 116 + (n % 2) * 98, top + 26 + (n / 2) * 18, 94, Games.ALL.get(i).name(), () -> play(i));
         }
-
-        button("< Page", x, 188, 74, () -> { page = (page + pages - 1) % pages; rebuildWidgets(); });
-        button("Random", x + 78, 188, 74, () -> play((int) (Math.random() * count)));
-        button("Stop", x + 156, 188, 74, mod::stop);
-        button("Page >", x + 234, 188, 74, () -> { page = (page + 1) % pages; rebuildWidgets(); });
+        tile(left + 116, top + 210, 40, "<", () -> turn(pages - 1, pages));
+        tile(left + 268, top + 210, 40, ">", () -> turn(1, pages));
     }
 
-    @Override
-    public void tick() {
-        if (status != null) status.setMessage(Component.literal(
-            mod.playerCount() == 0 ? "No players yet" : mod.playerCount() + " players joined"));
+    private void turn(int step, int pages) {
+        page = (page + step) % pages;
+        rebuildWidgets();
     }
 
     private void play(int i) {
         if (mod.playerCount() > 0) { onClose(); mod.start(i); }
     }
 
-    private EditBox box(int x, int y, String hint, String value) {
-        EditBox b = new EditBox(font, x, y, 204, 20, Component.literal(hint));
+    private EditBox box(int y, String hint, String value) {
+        EditBox b = new EditBox(font, left + 8, y, 96, 15, Component.literal(hint));
         b.setMaxLength(25);
         b.setHint(Component.literal(hint));
         b.setValue(value);
         return addRenderableWidget(b);
     }
 
-    private void button(String label, int x, int y, int w, Runnable action) {
-        addRenderableWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x, y, w, 20).build());
+    private void tile(int x, int y, int w, String label, Runnable action) {
+        tiles.add(new Tile(x, y, w, label, action));
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        g.fill(left - 2, top - 2, left + W + 2, top + H + 2, PINK);
+        g.fill(left, top, left + W, top + H, BG);
+        g.fill(left, top, left + 112, top + H, SIDE);
+        g.centeredText(font, "DONUT GIVEAWAY", left + 56, top + 10, PINK);
+        g.text(font, "Twitch", left + 8, top + 23, GREY);
+        g.text(font, "Prize", left + 8, top + 73, GREY);
+        g.centeredText(font, mod.playerCount() + " joined", left + 56, top + 130, WHITE);
+        g.centeredText(font, "!join McName", left + 56, top + 144, GREY);
+        g.centeredText(font, "PICK A GAME", left + 212, top + 10, WHITE);
+        int pages = (Games.ALL.size() + PER_PAGE - 1) / PER_PAGE;
+        g.centeredText(font, "Page " + (page + 1) + " / " + pages, left + 212, top + 214, GREY);
+
+        for (Tile t : tiles) {
+            boolean hover = t.over(mouseX, mouseY);
+            g.fill(t.x(), t.y(), t.x() + t.w(), t.y() + 15, hover ? PINK : DARK);
+            g.centeredText(font, t.label(), t.x() + t.w() / 2, t.y() + 4, WHITE);
+        }
+        super.extractRenderState(g, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (event.button() == 0) {
+            for (Tile t : tiles) {
+                if (t.over(event.x(), event.y())) { t.action().run(); return true; }
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
     }
 }
