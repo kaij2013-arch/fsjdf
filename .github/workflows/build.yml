@@ -1,0 +1,25 @@
+name: Build mod
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put files in folders
+        run: |
+          mkdir -p src/main/java/ga src/main/resources/assets/donutgiveaway/lang
+          mv Games.java GiveawayMod.java MenuScreen.java src/main/java/ga/
+          mv fabric.mod.json src/main/resources/
+          mv en_us.json src/main/resources/assets/donutgiveaway/lang/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.5.1
+      - run: gradle build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: donut-giveaway-jar
+          path: build/libs/*.jar
